@@ -1,32 +1,38 @@
-# Publishing to Maven Central (future)
+# Publishing to Maven Central with GitHub Actions
 
-This guide is for when `spring-cache` should be available from Maven Central, the default
-repository every Maven and Gradle build already uses. Users then need **no** `<repositories>`
-block and **no** GitHub token.
+Once this is set up, publishing a GitHub release publishes the same version to Maven Central.
+Users then need **no** `<repositories>` block and **no** GitHub token, only the dependency.
+
+```
+set version in pom.xml → commit → tag → create GitHub release
+                                              │
+                    .github/workflows/publish-central.yml
+                    build → test → sign → upload → Maven Central
+```
 
 Publishing goes through the **Sonatype Central Portal** (https://central.sonatype.com). The old
-OSSRH / `oss.sonatype.org` flow was shut down in 2025, so older tutorials that mention
+OSSRH / `oss.sonatype.org` flow was shut down in 2025, so tutorials that mention
 `nexus-staging-maven-plugin` no longer apply.
 
-> For day-to-day releases to GitHub Packages, see [DEPLOY.md](DEPLOY.md).
+> For releases to GitHub Packages, see [DEPLOY.md](DEPLOY.md).
 
 Official references:
 [Central Portal guide](https://central.sonatype.org/publish/publish-portal-guide/) ·
 [Maven plugin guide](https://central.sonatype.org/publish/publish-portal-maven/) ·
-[Requirements](https://central.sonatype.org/publish/requirements/)
+[Requirements](https://central.sonatype.org/publish/requirements/) ·
+[setup-java Maven publishing](https://github.com/actions/setup-java/blob/main/docs/advanced-usage.md#publishing-using-apache-maven)
 
-## What Maven Central requires
+## What's already in the project
 
-| Requirement | Status in this project |
+| Requirement | Where |
 |---|---|
-| Verified namespace for the `groupId` | **To do** (see step 2) |
-| `name`, `description`, `url` in the pom | Done |
-| `licenses` in the pom | **To do**: no license chosen yet |
-| `developers` in the pom | **To do** |
-| `scm` in the pom | Done |
-| `-sources.jar` and `-javadoc.jar` | **To do** (added by the profile below) |
-| GPG signature (`.asc`) for every file | **To do** (added by the profile below) |
-| No `-SNAPSHOT` in the released version | Follow DEPLOY.md versioning |
+| `name`, `description`, `url`, `scm`, `licenses`, `developers` | `pom.xml` |
+| `-sources.jar`, `-javadoc.jar`, GPG signatures, upload to the portal | `central` profile in `pom.xml` |
+| Build and publish on every GitHub release | `.github/workflows/publish-central.yml` |
+
+> **License:** `pom.xml` declares **Apache-2.0**, the usual choice for Spring libraries. If you
+> want a different one, change `<licenses>` before the first release. Also add a `LICENSE` file:
+> on GitHub, **Add file → Create new file**, name it `LICENSE`, then **Choose a license template**.
 
 ## One-time setup
 
@@ -36,201 +42,117 @@ Sign up at https://central.sonatype.com. Signing in **with GitHub** is the easie
 
 ### 2. Verify the namespace (groupId)
 
-Maven Central must know you own the `groupId`. There are two options:
-
-**Option A: keep `com.mcharolabs`** (needs the domain `mcharolabs.com`)
+Maven Central must know you own the `groupId` `com.mcharolabs`.
 
 1. Portal → **Namespaces → Add Namespace** → `com.mcharolabs`.
-2. The portal shows a verification key. Add it as a DNS **TXT** record on `mcharolabs.com`.
+2. The portal shows a verification key. Add it as a DNS **TXT** record on the domain `mcharolabs.com`.
 3. Click **Verify**. DNS can take a while to update.
 
-**Option B: use `io.github.mcharolabs`** (no domain needed)
-
-If you signed in with the GitHub account or organization `McharoLabs`, `io.github.mcharolabs` is
-verified for you (or verify it by creating the temporary public repository the portal asks for).
-You would then change `<groupId>` to `io.github.mcharolabs`. That breaks the coordinates for
-existing users, so do it in a version that already has breaking changes.
+If you don't own `mcharolabs.com`, use `io.github.mcharolabs` instead, which you can verify with
+your GitHub account. Change `<groupId>` in `pom.xml` to match. This changes the coordinates
+existing users depend on.
 
 ### 3. Create a publishing token
 
-Portal → your account → **View Account → Generate User Token**. You get a username and a password
-(both random strings, not your login). Add them to `~/.m2/settings.xml`:
+Portal → your account → **View Account → Generate User Token**. You get a **username** and a
+**password**. Both are random strings, not your login. Keep the page open for step 5.
 
-```xml
-<settings>
-  <servers>
-    <server>
-      <id>central</id>
-      <username>${env.CENTRAL_TOKEN_USERNAME}</username>
-      <password>${env.CENTRAL_TOKEN_PASSWORD}</password>
-    </server>
-  </servers>
-</settings>
-```
+### 4. Create a GPG signing key
+
+Maven Central rejects files that aren't signed. Run on your Mac:
 
 ```bash
-# ~/.zshrc
-export CENTRAL_TOKEN_USERNAME=xxxxxxxx
-export CENTRAL_TOKEN_PASSWORD=xxxxxxxxxxxxxxxx
-```
-
-### 4. Create a GPG key and publish it
-
-Every file must be signed, and Maven Central checks the signature against public key servers.
-
-```bash
-brew install gnupg pinentry-mac
-gpg --full-generate-key                 # choose ECC (or RSA 4096), your name and email, a strong passphrase
+brew install gnupg
+gpg --full-generate-key          # ECC (ed25519), your name and email, a strong passphrase
 gpg --list-secret-keys --keyid-format=long
-# sec   ed25519/ABCDEF1234567890 ...    <- ABCDEF1234567890 is your key id
+# sec   ed25519/ABCDEF1234567890 ...      <- ABCDEF1234567890 is your key id
 
-gpg --keyserver keys.openpgp.org --send-keys ABCDEF1234567890
+# Publish the PUBLIC key so Maven Central can check signatures
 gpg --keyserver keyserver.ubuntu.com --send-keys ABCDEF1234567890
+gpg --keyserver keys.openpgp.org --send-keys ABCDEF1234567890   # then confirm the email it sends
+
+# Copy the PRIVATE key for the GitHub secret in step 5
+gpg --armor --export-secret-keys ABCDEF1234567890 | pbcopy
 ```
 
-For `keys.openpgp.org`, confirm the email it sends you, otherwise the key has no identity attached.
+Keep a backup of the private key in a password manager, and **never commit it**.
 
-Keep a backup of the private key somewhere safe (`gpg --export-secret-keys --armor KEYID > private.asc`)
-and **never commit it**.
+### 5. Add the repository secrets
 
-### 5. Complete the pom
+On GitHub: **McharoLabs/spring-cache → Settings → Secrets and variables → Actions → New repository secret**.
 
-Pick a license first (Apache-2.0 is the usual choice for Spring libraries) and add a `LICENSE`
-file to the repository. Then add to `pom.xml`, next to `<scm>`:
+| Secret name | Value |
+|---|---|
+| `CENTRAL_TOKEN_USERNAME` | token username from step 3 |
+| `CENTRAL_TOKEN_PASSWORD` | token password from step 3 |
+| `MAVEN_GPG_KEY` | the private key you copied in step 4 (the whole `-----BEGIN PGP PRIVATE KEY BLOCK-----` text) |
+| `MAVEN_GPG_PASSPHRASE` | the passphrase of that key |
 
-```xml
-<licenses>
-  <license>
-    <name>Apache License, Version 2.0</name>
-    <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
-    <distribution>repo</distribution>
-  </license>
-</licenses>
+The names must match exactly; the workflow reads them by name.
 
-<developers>
-  <developer>
-    <id>godfrey.steven</id>
-    <name>Godfrey Steven</name>
-    <organization>McharoLabs</organization>
-    <organizationUrl>https://github.com/McharoLabs</organizationUrl>
-  </developer>
-</developers>
-```
+### 6. Optional: require approval before publishing
 
-Then add a `central` profile inside `<profiles>`. Keeping it in a profile means normal builds and
-GitHub Packages deploys are not affected:
-
-```xml
-<profile>
-  <id>central</id>
-  <build>
-    <plugins>
-      <!-- -sources.jar -->
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-source-plugin</artifactId>
-        <executions>
-          <execution>
-            <id>attach-sources</id>
-            <goals><goal>jar-no-fork</goal></goals>
-          </execution>
-        </executions>
-      </plugin>
-
-      <!-- -javadoc.jar -->
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-javadoc-plugin</artifactId>
-        <configuration>
-          <doclint>none</doclint>  <!-- Lombok-generated code has no javadoc -->
-        </configuration>
-        <executions>
-          <execution>
-            <id>attach-javadocs</id>
-            <goals><goal>jar</goal></goals>
-          </execution>
-        </executions>
-      </plugin>
-
-      <!-- .asc signatures -->
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-gpg-plugin</artifactId>
-        <version>3.2.8</version>
-        <executions>
-          <execution>
-            <id>sign-artifacts</id>
-            <phase>verify</phase>
-            <goals><goal>sign</goal></goals>
-          </execution>
-        </executions>
-      </plugin>
-
-      <!-- upload to the Central Portal -->
-      <plugin>
-        <groupId>org.sonatype.central</groupId>
-        <artifactId>central-publishing-maven-plugin</artifactId>
-        <version>0.12.0</version>
-        <extensions>true</extensions>
-        <configuration>
-          <publishingServerId>central</publishingServerId>   <!-- matches settings.xml -->
-          <autoPublish>false</autoPublish>                   <!-- review in the portal first -->
-          <waitUntil>validated</waitUntil>
-        </configuration>
-      </plugin>
-    </plugins>
-  </build>
-</profile>
-```
-
-The source and javadoc plugin versions come from the Spring Boot parent. Check
-https://central.sonatype.com for newer versions of the other two before you start.
-
-Because `central-publishing-maven-plugin` uses `<extensions>true</extensions>`, `mvn deploy -Pcentral`
-uploads to Maven Central **instead of** GitHub Packages. Run `mvn deploy` without the profile when
-you want GitHub Packages.
+The workflow runs in a GitHub environment called `maven-central`. To have GitHub ask you
+before every publish: **Settings → Environments → maven-central → Required reviewers** → add yourself.
 
 ## Publishing a release
 
-Do steps 1 to 4 of [DEPLOY.md](DEPLOY.md) first (clean `main`, set version, test, commit and tag).
-Then:
-
-### 1. Dry run locally
+### 1. Set the version and test
 
 ```bash
-mvn clean verify -Pcentral
-ls target/*.jar target/*.asc
+cd ~/projects/spring/spring-cache
+git checkout main && git pull
+mvn versions:set -DnewVersion=0.2.0 -DgenerateBackupPoms=false
+mvn clean verify
 ```
 
-You should see the main, `-sources` and `-javadoc` jars, each with a `.asc` file next to it.
-GPG asks for your passphrase the first time.
+The version must not end in `-SNAPSHOT`; the workflow refuses to publish one.
 
-### 2. Upload
+### 2. Commit, tag and push
 
 ```bash
-mvn clean deploy -Pcentral
+git commit -am "release: 0.2.0"
+git tag -a v0.2.0 -m "spring-cache 0.2.0"
+git push origin main v0.2.0
 ```
 
-The plugin bundles everything, uploads it and waits until the portal has validated it.
+The tag must be `v` + the pom version, or the workflow stops.
 
-### 3. Review and publish
+### 3. Create the GitHub release
 
-1. Open https://central.sonatype.com/publishing/deployments.
-2. The deployment should be **VALIDATED**. If it shows **FAILED**, the page lists what's missing
-   (usually a signature, javadoc jar or pom field). Drop it, fix it, and deploy again with the same version.
-3. Click **Publish**.
+1. Open https://github.com/McharoLabs/spring-cache/releases/new
+2. Pick the tag `v0.2.0`, click **Generate release notes**, and edit them.
+3. **Publish release**.
 
-It usually appears at https://central.sonatype.com/artifact/com.mcharolabs/spring-cache within
-30 minutes, and in search and `repo1.maven.org` a bit later.
+This starts **Publish to Maven Central** under the repository's **Actions** tab. It builds, runs
+the tests, signs everything, uploads it and releases it. It usually shows on
+https://central.sonatype.com/artifact/com.mcharolabs/spring-cache within 30 minutes.
 
-**A version published to Maven Central can never be changed or deleted.** That's why
-`autoPublish` is `false` above. Once you trust the process, you can set it to `true`.
+**A version on Maven Central can never be changed or deleted.** If something is wrong, release a new version.
 
-### 4. Finish the release
+### 4. Move on to the next SNAPSHOT
 
-Continue with steps 6 to 8 of [DEPLOY.md](DEPLOY.md) (push, GitHub release, next SNAPSHOT).
+```bash
+mvn versions:set -DnewVersion=0.2.1-SNAPSHOT -DgenerateBackupPoms=false
+git commit -am "chore: start 0.2.1-SNAPSHOT" && git push
+```
 
-### 5. Update the README
+## Your first publish: try it without releasing
+
+For the first run, use the manual trigger, which uploads and validates but doesn't release:
+
+1. **Actions → Publish to Maven Central → Run workflow**, leave **auto-publish** unticked.
+2. When it's green, open https://central.sonatype.com/publishing/deployments. The deployment should be **VALIDATED**.
+3. Click **Publish** to release it, or **Drop** to throw it away and try again with the same version.
+
+## Local dry run (no upload)
+
+```bash
+mvn -Pcentral -Dgpg.skip clean verify
+ls target/*.jar     # main, -sources and -javadoc jars
+```
+
+## Updating the README after the first release
 
 Remove the GitHub Packages `<repositories>` block and token instructions from the README
 installation section. With Maven Central, the dependency alone is enough:
@@ -243,53 +165,13 @@ installation section. With Maven Central, the dependency alone is enough:
 </dependency>
 ```
 
-## Optional: publish from GitHub Actions
-
-Add these repository secrets (**Settings → Secrets and variables → Actions**):
-
-| Secret | Value |
-|---|---|
-| `CENTRAL_TOKEN_USERNAME` | user token username from step 3 |
-| `CENTRAL_TOKEN_PASSWORD` | user token password from step 3 |
-| `GPG_PRIVATE_KEY` | output of `gpg --export-secret-keys --armor KEYID` |
-| `GPG_PASSPHRASE` | your GPG passphrase |
-
-```yaml
-name: Publish to Maven Central
-
-on:
-  release:
-    types: [published]
-
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "26"
-          cache: maven
-          server-id: central
-          server-username: CENTRAL_TOKEN_USERNAME
-          server-password: CENTRAL_TOKEN_PASSWORD
-          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
-          gpg-passphrase: MAVEN_GPG_PASSPHRASE
-      - run: mvn -B clean deploy -Pcentral
-        env:
-          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
-          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
-          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-```
-
 ## Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| `401` on upload | Use the **user token** from the portal, not your login password. Server id must be `central`. |
-| "Namespace not verified" | Finish step 2. The `groupId` must exactly match, or be under, a verified namespace. |
-| "Invalid signature" / "key not found" | Public key not on a key server yet, or the email on keys.openpgp.org not confirmed. |
-| "Missing javadoc" / "missing sources" | You deployed without `-Pcentral`. |
-| "Project license / developers missing" | Finish step 5. |
-| `gpg: signing failed: Inappropriate ioctl for device` | Run `export GPG_TTY=$(tty)` and try again. |
+| `401` on upload | Use the **user token** from the portal (step 3), not your login. Check the secret names. |
+| "Namespace not verified" | Finish step 2. The `groupId` must be a verified namespace or under one. |
+| "Invalid signature" / "key not found" | Public key not on a key server yet (step 4), or the keys.openpgp.org email not confirmed. |
+| `gpg: no secret key` / signing fails in CI | `MAVEN_GPG_KEY` must be the full armored **private** key, including the BEGIN/END lines. |
+| "Release tag does not match pom version" | Tag `vX.Y.Z` must equal `<version>X.Y.Z</version>`. Fix the pom or the tag. |
+| Deployment stuck in PUBLISHING | Normal for a few minutes. Check the portal's Deployments page. |

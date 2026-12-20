@@ -1,0 +1,60 @@
+# Publishes com.mcharolabs:spring-cache to Maven Central when a GitHub release is published.
+# One-time setup (namespace, token, GPG key, repository secrets): see PUBLISH_MAVEN_CENTRAL.md.
+name: Publish to Maven Central
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      auto-publish:
+        description: "Release on Maven Central right away (cannot be undone). If false, review and click Publish in the Central Portal."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-central
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: maven-central   # optional: add required reviewers to this environment in repo settings
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "26"
+          cache: maven
+          server-id: central                              # matches <publishingServerId> in pom.xml
+          server-username-env-var: CENTRAL_TOKEN_USERNAME
+          server-password-env-var: CENTRAL_TOKEN_PASSWORD
+
+      - name: Check the pom version
+        run: |
+          VERSION=$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)
+          echo "pom version: $VERSION"
+          case "$VERSION" in
+            *-SNAPSHOT) echo "::error::SNAPSHOT versions cannot be published to Maven Central"; exit 1 ;;
+          esac
+          if [ "${{ github.event_name }}" = "release" ] && [ "v$VERSION" != "${{ github.event.release.tag_name }}" ]; then
+            echo "::error::Release tag ${{ github.event.release.tag_name }} does not match pom version v$VERSION"
+            exit 1
+          fi
+
+      - name: Build, sign and upload
+        run: >
+          mvn -B --no-transfer-progress clean deploy
+          -Pcentral
+          -Dgpg.signer=bc
+          -Dcentral.autoPublish=${{ github.event_name == 'release' || inputs.auto-publish }}
+        env:
+          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          MAVEN_GPG_KEY: ${{ secrets.MAVEN_GPG_KEY }}               # ASCII-armored private key
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}

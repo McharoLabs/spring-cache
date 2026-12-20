@@ -21,6 +21,10 @@
 		<maven.compiler.release>${java.version}</maven.compiler.release>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<dependency-check.version>13.1.0</dependency-check.version>
+		<maven-gpg-plugin.version>3.2.8</maven-gpg-plugin.version>
+		<central-publishing-plugin.version>0.12.0</central-publishing-plugin.version>
+		<!-- true = release on Maven Central immediately after validation (cannot be undone) -->
+		<central.autoPublish>false</central.autoPublish>
 	</properties>
 
 	<dependencies>
@@ -66,6 +70,24 @@
 		</dependency>
 	</dependencies>
 
+	<!-- Required by Maven Central. Change if you choose a different license. -->
+	<licenses>
+		<license>
+			<name>Apache License, Version 2.0</name>
+			<url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+			<distribution>repo</distribution>
+		</license>
+	</licenses>
+
+	<developers>
+		<developer>
+			<id>godfrey.steven</id>
+			<name>Godfrey Steven</name>
+			<organization>McharoLabs</organization>
+			<organizationUrl>https://github.com/McharoLabs</organizationUrl>
+		</developer>
+	</developers>
+
 	<scm>
 		<connection>scm:git:https://github.com/McharoLabs/spring-cache.git</connection>
 		<developerConnection>scm:git:ssh://git@github.com/McharoLabs/spring-cache.git</developerConnection>
@@ -104,6 +126,72 @@
 	</build>
 
 	<profiles>
+		<!--
+			Publish to Maven Central through the Sonatype Central Portal.
+			Used by .github/workflows/publish-central.yml; see PUBLISH_MAVEN_CENTRAL.md.
+			Local dry run without signing: ./mvnw -Pcentral -Dgpg.skip verify
+		-->
+		<profile>
+			<id>central</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-source-plugin</artifactId>
+						<executions>
+							<execution>
+								<id>attach-sources</id>
+								<goals>
+									<goal>jar-no-fork</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-javadoc-plugin</artifactId>
+						<configuration>
+							<doclint>none</doclint>
+							<quiet>true</quiet>
+						</configuration>
+						<executions>
+							<execution>
+								<id>attach-javadocs</id>
+								<goals>
+									<goal>jar</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-gpg-plugin</artifactId>
+						<version>${maven-gpg-plugin.version}</version>
+						<executions>
+							<execution>
+								<id>sign-artifacts</id>
+								<phase>verify</phase>
+								<goals>
+									<goal>sign</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+					<plugin>
+						<groupId>org.sonatype.central</groupId>
+						<artifactId>central-publishing-maven-plugin</artifactId>
+						<version>${central-publishing-plugin.version}</version>
+						<extensions>true</extensions>
+						<configuration>
+							<publishingServerId>central</publishingServerId>
+							<autoPublish>${central.autoPublish}</autoPublish>
+							<waitUntil>validated</waitUntil>
+						</configuration>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+
 		<!-- Scan dependencies for known CVEs: ./mvnw -Psecurity verify -->
 		<profile>
 			<id>security</id>

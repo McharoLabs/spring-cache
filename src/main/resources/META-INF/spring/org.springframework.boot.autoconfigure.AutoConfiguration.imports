@@ -1,1 +1,1 @@
-com.mcharolabs.cache.config.CacheAutoConfiguration
+com.mcharolabs.cache.config.RedisCacheAutoConfiguration

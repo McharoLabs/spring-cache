@@ -5,19 +5,22 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>4.2.0</version>
+		<version>4.2.1</version>
 		<relativePath/>
 	</parent>
 
 	<groupId>com.mcharolabs</groupId>
 	<artifactId>spring-cache</artifactId>
-	<version>0.0.9</version>
+	<version>0.1.0</version>
 	<name>spring-cache</name>
-	<description>Redis cache library with CacheDataDto, CacheService, and CacheRepository</description>
+	<description>Spring Boot auto-configured Redis cache with typed CacheRepository interfaces</description>
 	<url>https://github.com/McharoLabs/spring-cache</url>
 
 	<properties>
-		<java.version>25</java.version>
+		<java.version>26</java.version>
+		<maven.compiler.release>${java.version}</maven.compiler.release>
+		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+		<dependency-check.version>13.1.0</dependency-check.version>
 	</properties>
 
 	<dependencies>
@@ -31,32 +34,28 @@
 			<artifactId>spring-boot-starter-data-redis</artifactId>
 		</dependency>
 
+		<!-- Jackson 3 (the Spring Boot 4 default); java.time support is built in -->
 		<dependency>
-			<groupId>com.fasterxml.jackson.core</groupId>
+			<groupId>tools.jackson.core</groupId>
 			<artifactId>jackson-databind</artifactId>
 		</dependency>
 
 		<dependency>
-			<groupId>com.fasterxml.jackson.datatype</groupId>
-			<artifactId>jackson-datatype-jsr310</artifactId>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-configuration-processor</artifactId>
+			<optional>true</optional>
 		</dependency>
 
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-test</artifactId>
 			<scope>test</scope>
-			<exclusions>
-				<exclusion>
-					<groupId>com.vaadin.external.google</groupId>
-					<artifactId>android-json</artifactId>
-				</exclusion>
-			</exclusions>
 		</dependency>
 
+		<!-- Runs the integration test against a real Redis in Docker; skipped when Docker is not available -->
 		<dependency>
-			<groupId>org.json</groupId>
-			<artifactId>json</artifactId>
-			<version>20250107</version>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-junit-jupiter</artifactId>
 			<scope>test</scope>
 		</dependency>
 
@@ -68,7 +67,7 @@
 	</dependencies>
 
 	<scm>
-		<connection>scm:git:git://github.com/McharoLabs/spring-cache.git</connection>
+		<connection>scm:git:https://github.com/McharoLabs/spring-cache.git</connection>
 		<developerConnection>scm:git:ssh://git@github.com/McharoLabs/spring-cache.git</developerConnection>
 		<url>https://github.com/McharoLabs/spring-cache</url>
 	</scm>
@@ -93,10 +92,43 @@
 							<artifactId>lombok</artifactId>
 							<version>${lombok.version}</version>
 						</path>
+						<path>
+							<groupId>org.springframework.boot</groupId>
+							<artifactId>spring-boot-configuration-processor</artifactId>
+							<version>${project.parent.version}</version>
+						</path>
 					</annotationProcessorPaths>
 				</configuration>
 			</plugin>
 		</plugins>
 	</build>
+
+	<profiles>
+		<!-- Scan dependencies for known CVEs: ./mvnw -Psecurity verify -->
+		<profile>
+			<id>security</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.owasp</groupId>
+						<artifactId>dependency-check-maven</artifactId>
+						<version>${dependency-check.version}</version>
+						<configuration>
+							<failBuildOnCVSS>7</failBuildOnCVSS>
+							<skipTestScope>true</skipTestScope>
+							<nvdApiKeyEnvironmentVariable>NVD_API_KEY</nvdApiKeyEnvironmentVariable>
+						</configuration>
+						<executions>
+							<execution>
+								<goals>
+									<goal>check</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 </project>

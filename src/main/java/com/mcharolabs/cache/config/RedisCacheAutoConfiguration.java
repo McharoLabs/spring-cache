@@ -1,9 +1,8 @@
 package com.mcharolabs.cache.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mcharolabs.cache.repository.support.CacheRepositoriesRegistrar;
 import com.mcharolabs.cache.service.CacheService;
-import com.mcharolabs.cache.service.impl.CacheServiceImpl;
+import com.mcharolabs.cache.service.RedisCacheService;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -14,29 +13,23 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
- * Autoconfiguration for Redis caching and automatic {@code CacheRepository} proxy registration.
+ * Registers a {@link CacheService} and a proxy bean for every {@code CacheRepository} interface found
+ * in the application's packages.
+ *
+ * <p>Define your own {@link CacheService} bean to replace the default one.
  *
  * @author godfrey.steven
- * @since 2026
+ * @since 0.1.0
  */
 @AutoConfiguration(after = DataRedisAutoConfiguration.class)
-@EnableConfigurationProperties(CacheProperties.class)
+@EnableConfigurationProperties(RedisCacheProperties.class)
 @Import(CacheRepositoriesRegistrar.class)
-public class CacheAutoConfiguration {
-
-    @Bean
-    @ConditionalOnMissingBean
-    public ObjectMapper cacheObjectMapper() {
-        return new ObjectMapper().findAndRegisterModules();
-    }
+public class RedisCacheAutoConfiguration {
 
     @Bean
     @ConditionalOnBean(StringRedisTemplate.class)
     @ConditionalOnMissingBean(CacheService.class)
-    public CacheService cacheService(
-            StringRedisTemplate redisTemplate,
-            ObjectMapper objectMapper,
-            CacheProperties properties) {
-        return new CacheServiceImpl(redisTemplate, objectMapper, properties);
+    public RedisCacheService cacheService(StringRedisTemplate redisTemplate, RedisCacheProperties properties) {
+        return new RedisCacheService(redisTemplate, properties);
     }
 }

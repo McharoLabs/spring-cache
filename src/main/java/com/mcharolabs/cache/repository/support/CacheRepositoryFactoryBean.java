@@ -1,50 +1,46 @@
 package com.mcharolabs.cache.repository.support;
 
-import com.mcharolabs.cache.dto.CacheDataDto;
+import com.mcharolabs.cache.model.CacheEntity;
 import com.mcharolabs.cache.repository.CacheRepository;
 import com.mcharolabs.cache.service.CacheService;
 import java.util.Objects;
-
 import org.jspecify.annotations.NonNull;
 import org.springframework.beans.BeansException;
+import org.springframework.beans.factory.BeanFactory;
+import org.springframework.beans.factory.BeanFactoryAware;
 import org.springframework.beans.factory.FactoryBean;
-import org.springframework.context.ApplicationContext;
-import org.springframework.context.ApplicationContextAware;
 
 /**
- * Spring {@link FactoryBean} that creates a dynamic proxy for a {@link CacheRepository} interface.
+ * Spring {@link FactoryBean} that creates the proxy for one {@link CacheRepository} interface.
  *
  * @author godfrey.steven
- * @since 2026
+ * @since 0.1.0
  */
-public class CacheRepositoryFactoryBean<ID, T extends CacheDataDto>
-        implements FactoryBean<CacheRepository<ID, T>>, ApplicationContextAware {
+public class CacheRepositoryFactoryBean<ID, T extends CacheEntity, R extends CacheRepository<ID, T>>
+        implements FactoryBean<R>, BeanFactoryAware {
 
-    private final Class<? extends CacheRepository<ID, T>> repositoryInterface;
-    private final Class<T> valueType;
-    private ApplicationContext applicationContext;
+    private final Class<R> repositoryInterface;
+    private final Class<T> entityType;
+    private BeanFactory beanFactory;
 
-    public CacheRepositoryFactoryBean(
-            Class<? extends CacheRepository<ID, T>> repositoryInterface,
-            Class<T> valueType) {
+    public CacheRepositoryFactoryBean(Class<R> repositoryInterface, Class<T> entityType) {
         this.repositoryInterface = Objects.requireNonNull(repositoryInterface, "repositoryInterface must not be null");
-        this.valueType = Objects.requireNonNull(valueType, "valueType must not be null");
+        this.entityType = Objects.requireNonNull(entityType, "entityType must not be null");
     }
 
     @Override
-    public void setApplicationContext(@NonNull ApplicationContext applicationContext) throws BeansException {
-        this.applicationContext = applicationContext;
+    public void setBeanFactory(@NonNull BeanFactory beanFactory) throws BeansException {
+        this.beanFactory = beanFactory;
     }
 
     @Override
-    public CacheRepository<ID, T> getObject() {
-        CacheService cacheService = applicationContext.getBean(CacheService.class);
-        return CacheRepositoryProxyFactory.createProxy(repositoryInterface, cacheService, valueType);
+    public R getObject() {
+        CacheService cacheService = beanFactory.getBean(CacheService.class);
+        return CacheRepositoryProxyFactory.createProxy(repositoryInterface, cacheService, entityType);
     }
 
     @Override
     public Class<?> getObjectType() {
         return repositoryInterface;
     }
-
 }

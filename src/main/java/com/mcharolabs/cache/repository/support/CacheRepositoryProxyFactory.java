@@ -1,88 +1,106 @@
 package com.mcharolabs.cache.repository.support;
 
-import com.mcharolabs.cache.dto.CacheDataDto;
+import com.mcharolabs.cache.model.CacheEntity;
 import com.mcharolabs.cache.repository.CacheRepository;
 import com.mcharolabs.cache.service.CacheService;
 import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Objects;
 
 /**
  * Creates JDK dynamic proxies for {@link CacheRepository} interfaces.
  *
  * @author godfrey.steven
- * @since 2026
+ * @since 0.1.0
  */
 public final class CacheRepositoryProxyFactory {
 
-    private CacheRepositoryProxyFactory() {}
+    private CacheRepositoryProxyFactory() {
+    }
 
     @SuppressWarnings("unchecked")
-    public static <ID, T extends CacheDataDto> CacheRepository<ID, T> createProxy(
-            Class<? extends CacheRepository<ID, T>> repositoryInterface,
+    public static <ID, T extends CacheEntity, R extends CacheRepository<ID, T>> R createProxy(
+            Class<R> repositoryInterface,
             CacheService cacheService,
-            Class<T> valueType) {
+            Class<T> entityType) {
 
-        InvocationHandler handler = new CacheRepositoryInvocationHandler<>(cacheService, valueType);
-        return (CacheRepository<ID, T>) Proxy.newProxyInstance(
+        Objects.requireNonNull(repositoryInterface, "repositoryInterface must not be null");
+        Objects.requireNonNull(cacheService, "cacheService must not be null");
+        Objects.requireNonNull(entityType, "entityType must not be null");
+        if (!repositoryInterface.isInterface()) {
+            throw new IllegalArgumentException(repositoryInterface.getName() + " must be an interface");
+        }
+
+        InvocationHandler handler = new RepositoryInvocationHandler<>(repositoryInterface, cacheService, entityType);
+        return (R) Proxy.newProxyInstance(
                 repositoryInterface.getClassLoader(),
                 new Class<?>[]{repositoryInterface},
                 handler);
     }
 
-    private record CacheRepositoryInvocationHandler<ID, T extends CacheDataDto>(
+    private record RepositoryInvocationHandler<ID, T extends CacheEntity>(
+            Class<?> repositoryInterface,
             CacheService cacheService,
-            Class<T> valueType
+            Class<T> entityType
     ) implements InvocationHandler {
 
         @Override
         public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            if (method.getDeclaringClass() == Object.class) {
+                return handleObjectMethod(proxy, method, args);
+            }
             if (method.isDefault()) {
-                MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(
-                        method.getDeclaringClass(),
-                        MethodHandles.lookup());
-                return lookup.findSpecial(
-                                method.getDeclaringClass(),
-                                method.getName(),
-                                MethodType.methodType(method.getReturnType(), method.getParameterTypes()),
-                                method.getDeclaringClass())
+                return MethodHandles.privateLookupIn(method.getDeclaringClass(), MethodHandles.lookup())
+                        .unreflectSpecial(method, method.getDeclaringClass())
                         .bindTo(proxy)
                         .invokeWithArguments(args);
             }
 
-            if (method.getDeclaringClass() == Object.class) {
-                return method.invoke(this, args);
+            @SuppressWarnings("unchecked")
+            CacheRepository<ID, T> repository = (CacheRepository<ID, T>) proxy;
+            String name = method.getName();
+
+            if (name.equals("getKey")) {
+                return defaultKey(requireId(args));
             }
 
-            @SuppressWarnings("unchecked")
-            CacheRepository<ID, T> repo = (CacheRepository<ID, T>) proxy;
-
-            return switch (method.getName()) {
+            ID id = requireId(args);
+            return switch (name) {
                 case "save" -> {
-                    @SuppressWarnings("unchecked")
-                    ID id = (ID) args[0];
-                    @SuppressWarnings("unchecked")
-                    T value = (T) args[1];
-                    yield cacheService.set(repo.getKey(id), value);
+                    T value = entityType.cast(args[1]);
+                    if (value == null) {
+                        throw new IllegalArgumentException("value must not be null");
+                    }
+                    yield cacheService.set(repository.getKey(id), value);
                 }
-                case "findById" -> {
-                    @SuppressWarnings("unchecked")
-                    ID id = (ID) args[0];
-                    yield cacheService.get(repo.getKey(id), valueType);
-                }
-                case "deleteById" -> {
-                    @SuppressWarnings("unchecked")
-                    ID id = (ID) args[0];
-                    yield cacheService.delete(repo.getKey(id));
-                }
-                case "existsById" -> {
-                    @SuppressWarnings("unchecked")
-                    ID id = (ID) args[0];
-                    yield cacheService.get(repo.getKey(id), valueType).isPresent();
-                }
-                default -> throw new UnsupportedOperationException("Unsupported method: " + method.getName());
+                case "findById" -> cacheService.get(repository.getKey(id), entityType);
+                case "deleteById" -> cacheService.delete(repository.getKey(id));
+                case "existsById" -> cacheService.exists(repository.getKey(id));
+                default -> throw new UnsupportedOperationException("Method " + name + " of "
+                        + repositoryInterface.getName() + " has no implementation; declare it as a default method");
+            };
+        }
+
+        private String defaultKey(ID id) {
+            return entityType.getSimpleName() + ":" + id;
+        }
+
+        @SuppressWarnings("unchecked")
+        private ID requireId(Object[] args) {
+            if (args == null || args.length == 0 || args[0] == null) {
+                throw new IllegalArgumentException("id must not be null");
+            }
+            return (ID) args[0];
+        }
+
+        private Object handleObjectMethod(Object proxy, Method method, Object[] args) {
+            return switch (method.getName()) {
+                case "equals" -> proxy == args[0];
+                case "hashCode" -> System.identityHashCode(proxy);
+                case "toString" -> "CacheRepository proxy for " + repositoryInterface.getName();
+                default -> throw new UnsupportedOperationException(method.getName());
             };
         }
     }

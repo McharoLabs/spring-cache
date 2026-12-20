@@ -192,47 +192,23 @@ builds the consuming project, add the same `<server>` (id `github`, `${env.GITHU
 </dependencies>
 ```
 
-## Optional: release automatically when you push a tag
+## Releasing automatically when you push a tag
 
-Instead of running `mvn deploy` locally (step 5), GitHub Actions can do it whenever a `v*` tag is
-pushed. Save this as `.github/workflows/release.yml`:
+Instead of running `mvn deploy` locally (step 5), you can let GitHub Actions publish. The repository
+already contains [`.github/workflows/release.yml`](.github/workflows/release.yml): whenever a `v*`
+tag is pushed it checks that the tag matches the pom version, runs the tests and deploys to
+GitHub Packages with the `GITHUB_TOKEN` GitHub provides, so there is no secret to create.
 
-```yaml
-name: Release
+The release steps then become: set version → commit → tag → `git push origin main v0.1.0`.
+Skip step 5; the workflow does it. Watch it under the repository's **Actions** tab.
 
-on:
-  push:
-    tags: ["v*"]
+## Workflows in this repository
 
-permissions:
-  contents: read
-  packages: write
-
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "26"
-          cache: maven
-          server-id: github                     # writes ~/.m2/settings.xml for you
-          server-username: GITHUB_ACTOR         # names of the env vars below, same as locally
-          server-password: GITHUB_TOKEN
-      - name: Check the tag matches the pom version
-        run: |
-          POM_VERSION=$(mvn -q help:evaluate -Dexpression=project.version -DforceStdout)
-          test "v$POM_VERSION" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME != pom $POM_VERSION"; exit 1; }
-      - name: Build and publish
-        run: mvn -B clean deploy
-        env:
-          GITHUB_ACTOR: ${{ github.actor }}            # set by GitHub automatically
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}   # provided by GitHub, no token to create
-```
-
-With this in place, the release steps become: set version → commit → tag → `git push origin main v0.1.0`.
+| Workflow | Runs on | Does |
+|---|---|---|
+| [`ci.yml`](.github/workflows/ci.yml) | every push to `main` and every pull request | `mvnw verify`, plus a dry run of the Maven Central packaging |
+| [`release.yml`](.github/workflows/release.yml) | a pushed `v*` tag | publishes to GitHub Packages |
+| [`publish-central.yml`](.github/workflows/publish-central.yml) | a published GitHub release, or by hand | publishes to Maven Central, see [PUBLISH_MAVEN_CENTRAL.md](PUBLISH_MAVEN_CENTRAL.md) |
 
 ## Fixing 401 Unauthorized
 

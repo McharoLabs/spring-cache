@@ -1,0 +1,28 @@
+# Builds and tests every push and pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "26"
+          cache: maven
+
+      - name: Build and test
+        run: ./mvnw -B --no-transfer-progress clean verify
+
+      - name: Check the Maven Central packaging (sources, javadoc)
+        run: ./mvnw -B --no-transfer-progress -Pcentral -Dgpg.skip -DskipTests verify
